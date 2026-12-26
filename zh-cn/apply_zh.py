@@ -1,12 +1,18 @@
 #!/usr/bin/env python3
 """
-将 zh-cn/zh.txt 与中文本地化补丁应用到 Smooth 源码中（零第三方依赖，不调用任何外部翻译 API）。
-用法：python zh-cn/apply_zh.py [--src .] [--dict zh-cn/zh.txt] [--missing-out missing.txt]
+Apply zh-cn/zh.txt and Simplified Chinese localization patches to Smooth source.
+Usage: python zh-cn/apply_zh.py [--src .] [--dict zh-cn/zh.txt] [--missing-out missing.txt]
 """
 
 import argparse
 import re
+import sys
 from pathlib import Path
+
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+if hasattr(sys.stderr, "reconfigure"):
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
 
 def parse_kv(path: Path) -> dict[str, str]:
@@ -22,21 +28,21 @@ def parse_kv(path: Path) -> dict[str, str]:
 
 def patch_file(path: Path, replacements: list[tuple[str, str]], label: str):
     if not path.exists():
-        print(f"[警告] 未找到文件: {path}")
+        print(f"[WARN] File not found: {path}")
         return
     text = path.read_text(encoding="utf-8")
     for pattern, repl in replacements:
         text, n = re.subn(pattern, repl, text)
         if n == 0:
-            print(f"[警告] {label} 未匹配到规则: {pattern}")
+            print(f"[WARN] {label} pattern not matched: {pattern}")
     path.write_text(text, encoding="utf-8")
 
 
 def main():
     parser = argparse.ArgumentParser(description="Apply Simplified Chinese localization to Smooth")
-    parser.add_argument("--src", type=Path, default=Path("."), help="Smooth 源码根目录")
-    parser.add_argument("--dict", type=Path, default=Path("zh-cn/zh.txt"), help="中文词库文件路径")
-    parser.add_argument("--missing-out", type=Path, default=None, help="将上游新增但未翻译的词条输出到此文件")
+    parser.add_argument("--src", type=Path, default=Path("."), help="Smooth source root")
+    parser.add_argument("--dict", type=Path, default=Path("zh-cn/zh.txt"), help="Chinese dictionary file")
+    parser.add_argument("--missing-out", type=Path, default=None, help="Output untranslated keys to this file")
     args = parser.parse_args()
 
     src: Path = args.src
@@ -45,7 +51,7 @@ def main():
     zh_map = parse_kv(args.dict)
 
     missing = [k for k in upstream_keys if k not in zh_map or not zh_map[k].strip()]
-    print(f"上游总词条: {len(upstream_keys)} | 已汉化: {len(upstream_keys) - len(missing)} | 待补译: {len(missing)}")
+    print(f"Total keys: {len(upstream_keys)} | Translated: {len(upstream_keys) - len(missing)} | Missing: {len(missing)}")
 
     if args.missing_out:
         if missing:
@@ -53,11 +59,11 @@ def main():
         elif args.missing_out.exists():
             args.missing_out.unlink()
 
-    # 1. 将中文词库写入 pl.txt（未翻译的新增词条自动回退英文原文）
+    # 1. Write Chinese translations into pl.txt (fallback to English for untranslated keys)
     pl_lines = [f"{k} = {zh_map.get(k, k) or k}" for k in upstream_keys]
     pl_file.write_text("\n".join(pl_lines) + "\n", encoding="utf-8")
 
-    # 2. 替换 i18n.rs 中的月份、星期与长日期格式
+    # 2. Replace months, weekdays, and long date format in i18n.rs
     patch_file(
         src / "crates/core/src/i18n.rs",
         [
@@ -85,7 +91,7 @@ def main():
         "i18n.rs",
     )
 
-    # 3. 中文 Windows 自动识别为简体中文
+    # 3. Auto-detect Chinese Windows locale
     patch_file(
         src / "crates/platform/src/util.rs",
         [
@@ -97,7 +103,7 @@ def main():
         "util.rs",
     )
 
-    # 4. 天气城市搜索接口切为中文
+    # 4. Use Chinese for weather city search API
     patch_file(
         src / "crates/shell/src/jobs.rs",
         [
@@ -109,7 +115,7 @@ def main():
         "jobs.rs",
     )
 
-    # 5. 设置页语言名称 + 复数量词中文化
+    # 5. Settings language label and plural unit
     patch_file(
         src / "crates/shell/src/views/settings.rs",
         [
@@ -122,7 +128,7 @@ def main():
         "settings.rs",
     )
 
-    # 6. 任务栏短日期与复数量词中文化
+    # 6. Bar short date and plural units
     patch_file(
         src / "crates/shell/src/views/bar.rs",
         [
@@ -143,7 +149,7 @@ def main():
         "bar.rs",
     )
 
-    # 7. 主面板日历标题与天数复数中文化
+    # 7. Home panel calendar title and day plural
     patch_file(
         src / "crates/shell/src/views/home.rs",
         [
@@ -156,7 +162,7 @@ def main():
         "home.rs",
     )
 
-    # 8. 剪贴板与小组件复数量词中文化
+    # 8. Clips and widgets plural units
     patch_file(
         src / "crates/shell/src/views/clips.rs",
         [
@@ -176,7 +182,7 @@ def main():
         "widgets.rs",
     )
 
-    print("汉化补丁全部应用完成。")
+    print("All Simplified Chinese patches applied successfully.")
 
 
 if __name__ == "__main__":
