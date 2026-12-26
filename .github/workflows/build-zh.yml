@@ -11,11 +11,11 @@ name: Build Smooth (zh-CN)
   workflow_dispatch:
     inputs:
       tag:
-        description: '指定上游版本号（留空则自动拉取上游最新 Release）'
+        description: 'Upstream release tag (leave empty for latest)'
         必填: false
         default: ''
       force:
-        description: '即使该版本已发布也强制重新构建'
+        description: 'Force rebuild even if release exists'
         type: boolean
         default: true
 
@@ -39,16 +39,16 @@ jobs:
  else
  TAG=$(gh api repos/fursonek/smooth/releases/latest --jq .tag_name)
  fi
- echo "目标上游版本: $TAG"
+ echo "Upstream tag: $TAG"
  echo "tag=$TAG" >> "$GITHUB_OUTPUT"
 
  if [ "${{ github.event_name }}" != "schedule" ] || [ "${{ inputs.force }}" = "true" ]; then
  echo "should_build=true" >> "$GITHUB_OUTPUT"
  elif gh release view "${TAG}-zh" --repo "${{ github.repository }}" >/dev/null 2>&1; then
- echo "已存在 ${TAG}-zh，跳过定时构建。"
+ echo "Release ${TAG}-zh already exists, skipping."
  echo "should_build=false" >> "$GITHUB_OUTPUT"
  else
- echo "检测到上游新版本 $TAG，开始构建！"
+ echo "新建 upstream release $TAG detected!"
  echo "should_build=true" >> "$GITHUB_OUTPUT"
  fi
 
@@ -60,7 +60,7 @@ jobs:
  - name: Checkout Fork repo
  uses: actions/checkout@v4
 
- - name: Clone upstream Smooth at ${{ needs.check.outputs.tag }}
+ - name: Clone upstream Smooth
  shell: bash
  run: |
  git clone --depth 1 --branch "${{ needs.check.outputs.tag }}" https://github.com/fursonek/smooth.git upstream
@@ -75,7 +75,7 @@ jobs:
  run: |
  python zh-cn/apply_zh.py --src upstream --dict zh-cn/zh.txt --missing-out missing.txt
  if [ -s missing.txt ]; then
- echo "=== 检测到上游新增未翻译词条 ==="
+ echo "=== Untranslated entries found ==="
  cat missing.txt
  fi
 
@@ -105,7 +105,7 @@ jobs:
           TAG: ${{ needs.check.outputs.tag }}
         run: |
  RELEASE_TAG="${TAG}-zh"
- NOTES="基于上游 [fursonek/smooth ${TAG}](https://github.com/fursonek/smooth/releases/tag/${TAG}) 汉化构建。下载下方 \`smooth.exe\` 即可直接使用。"
+ NOTES="基于上游 fursonek/smooth ${TAG} 汉化构建，下载下方 smooth.exe 即可直接使用。"
  if [ -s missing.txt ]; then
  COUNT=$(wc -l < missing.txt)
  NOTES="${NOTES}\n\n> 提示：上游此版本新增了 ${COUNT} 条待补译词条（已暂时保留英文），可在 Actions 日志中查看。"
