@@ -7,7 +7,6 @@ name: Build Smooth (zh-CN)
  - 'zh-cn/**'
  - '.github/workflows/build-zh.yml'
   schedule:
-    # 每 6 小时自动检测上游是否有新 Release
  - cron: '0 */6 * * *'
   workflow_dispatch:
     inputs:
