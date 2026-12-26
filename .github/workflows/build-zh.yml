@@ -1,0 +1,121 @@
+name: Build Smooth (zh-CN)
+
+于:
+  推送:
+    分支: [main]
+    paths:
+ - 'zh-cn/**'
+ - '.github/workflows/build-zh.yml'
+  schedule:
+    # 每 6 小时自动检测上游是否有新 Release
+ - cron: '0 */6 * * *'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: '指定上游版本号（留空则自动拉取上游最新 Release）'
+        必填: false
+        default: ''
+      force:
+        description: '即使该版本已发布也强制重新构建'
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  check:
+    runs-于: ubuntu-latest
+    outputs:
+      tag: ${{ steps.ver.outputs.tag }}
+      should_build: ${{ steps.ver.outputs.should_build }}
+    steps:
+ - name: 检查 upstream release
+ id: ver
+ env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+ if [ -n "${{ inputs.tag }}" ]; then
+ TAG="${{ inputs.tag }}"
+ else
+ TAG=$(gh api repos/fursonek/smooth/releases/latest --jq .tag_name)
+ fi
+ echo "目标上游版本: $TAG"
+ echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+ if [ "${{ github.event_name }}" != "schedule" ] || [ "${{ inputs.force }}" = "true" ]; then
+ echo "should_build=true" >> "$GITHUB_OUTPUT"
+ elif gh release view "${TAG}-zh" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+ echo "已存在 ${TAG}-zh，跳过定时构建。"
+ echo "should_build=false" >> "$GITHUB_OUTPUT"
+ else
+ echo "检测到上游新版本 $TAG，开始构建！"
+ echo "should_build=true" >> "$GITHUB_OUTPUT"
+ fi
+
+ build:
+    needs: check
+    if: needs.check.outputs.should_build == 'true'
+    runs-于: windows-latest
+    steps:
+ - name: Checkout Fork repo
+ uses: actions/checkout@v4
+
+ - name: Clone upstream Smooth at ${{ needs.check.outputs.tag }}
+ shell: bash
+ run: |
+ git clone --depth 1 --branch "${{ needs.check.outputs.tag }}" https://github.com/fursonek/smooth.git upstream
+
+ - name: Setup Python
+ uses: actions/setup-python@v5
+ with:
+          python-version: '3.12'
+
+ - name: 应用 Simplified Chinese patches
+ shell: bash
+ run: |
+ python zh-cn/apply_zh.py --src upstream --dict zh-cn/zh.txt --missing-out missing.txt
+ if [ -s missing.txt ]; then
+ echo "=== 检测到上游新增未翻译词条 ==="
+ cat missing.txt
+ fi
+
+ - name: Setup Rust
+ shell: bash
+ run: rustup update stable --no-self-update && rustup default stable
+
+ - name: Rust Cache
+ uses: Swatinem/rust-cache@v2
+ with:
+          workspaces: upstream
+
+ - name: Build smooth.exe
+ working-directory: upstream
+ run: cargo build --release --locked -p smooth-shell
+
+ - name: 上传 Artifact
+ uses: actions/upload-artifact@v4
+ with:
+          name: smooth-${{ needs.check.outputs.tag }}-zh
+          path: upstream/target/release/smooth.exe
+
+ - name: 发布 GitHub Release
+ shell: bash
+ env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.check.outputs.tag }}
+        run: |
+ RELEASE_TAG="${TAG}-zh"
+ NOTES="基于上游 [fursonek/smooth ${TAG}](https://github.com/fursonek/smooth/releases/tag/${TAG}) 汉化构建。下载下方 \`smooth.exe\` 即可直接使用。"
+ if [ -s missing.txt ]; then
+ COUNT=$(wc -l < missing.txt)
+ NOTES="${NOTES}\n\n> 提示：上游此版本新增了 ${COUNT} 条待补译词条（已暂时保留英文），可在 Actions 日志中查看。"
+ fi
+ if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+ gh release upload "$RELEASE_TAG" upstream/target/release/smooth.exe --clobber
+ gh release edit "$RELEASE_TAG" --notes "$(printf '%b' "$NOTES")"
+ else
+ gh release create "$RELEASE_TAG" upstream/target/release/smooth.exe \
+ --title "Smooth ${TAG} 简体中文版" \
+ --notes "$(printf '%b' "$NOTES")"
+ fi
